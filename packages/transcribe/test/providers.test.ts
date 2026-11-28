@@ -1122,6 +1122,32 @@ describe("revai", () => {
     await expect(p).rejects.toMatchObject({ name: "AbortError" });
   });
 
+  it("keeps segment times inside the recording", async () => {
+    server = await fakeServer((req, res) => {
+      if (req.url === "/speechtotext/v1/jobs" && req.method === "POST") {
+        return json(res, { id: "rev-clamp", status: "transcribed" });
+      }
+      if (req.url === "/speechtotext/v1/jobs/rev-clamp/transcript") {
+        return json(res, {
+          monologues: [{
+            speaker: 0,
+            elements: [
+              { type: "text", value: "Early", ts: -0.2, end_ts: 1 }, { type: "punct", value: "." },
+              { type: "text", value: "Late", ts: 2.5, end_ts: 3.4 }, { type: "punct", value: "." },
+              { type: "text", value: "Beyond", ts: 4.5, end_ts: 5 }, { type: "punct", value: "." },
+            ],
+          }],
+        });
+      }
+      json(res, {}, 404);
+    });
+    const r = await transcribeRevAI(await audioInput(3), { apiKey: KEY, baseUrl: server.url });
+    expect(r.segments).toEqual([
+      { startMs: 0, endMs: 1000, text: "Early." },
+      { startMs: 2500, endMs: 3000, text: "Late." },
+    ]);
+  });
+
   it("times out when polling takes too long, without waiting for the poll interval", async () => {
     server = await fakeServer((_req, res) => json(res, { id: "rev-5", status: "in_progress" }));
     const t0 = Date.now();
